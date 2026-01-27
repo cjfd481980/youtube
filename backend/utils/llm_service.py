@@ -58,9 +58,12 @@ def generate_image(prompt: str, output_path: str):
     """
     # 1. Try DALL-E 3
     try:
+        no_text_instruction = "IMPORTANT: DO NOT include any text, labels, logos, watermarks, or technical markers (like '9:16') in the image."
+        full_prompt_dalle = f"YouTube Shorts style, high quality, {no_text_instruction}: {prompt}"
+        
         response = openai_client.images.generate(
             model="dall-e-3",
-            prompt=f"YouTube Shorts style, high quality: {prompt}",
+            prompt=full_prompt_dalle,
             size="1024x1792",
             quality="standard",
             n=1
@@ -76,7 +79,8 @@ def generate_image(prompt: str, output_path: str):
     # 2. Try Gemini Imagen 4
     try:
         # We use the newest Imagen 4 model
-        full_prompt = f"{prompt}. Aspect ratio 9:16, high resolution, cinematic shorts style."
+        no_text_instruction = "No text, no labels, no logos, no watermarks, no technical indicators."
+        full_prompt = f"{prompt}. {no_text_instruction} Aspect ratio 9:16, high resolution, cinematic shorts style."
         
         response = gemini_client.models.generate_images(
             model='imagen-4.0-generate-001',
