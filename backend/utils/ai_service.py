@@ -47,7 +47,7 @@ def generate_full_script(analysis_data: dict, topic: str):
     {{
       "title": "...",
       "script": [
-        {{ "text": "Sentence 1", "visual_prompt": "Description for DALL-E" }},
+        { "text": "Sentence 1", "visual_prompt": "Description for DALL-E", "motion_prompt": "Description of movement for video generation (e.g. 'Cinematic shot, volcano erupting, lava flowing')" },
         ...
       ],
       "estimated_duration": "..."

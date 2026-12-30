@@ -92,7 +92,7 @@ const ScriptEditor = () => {
 
                 // Redirect after a small delay to show success
                 setTimeout(() => {
-                    navigate('/automation/timeline', {
+                    navigate(`/automation/timeline/${data.project_id}`, {
                         state: {
                             script: nextData,
                             topic: topic,

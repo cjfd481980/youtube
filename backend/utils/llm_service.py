@@ -1,6 +1,7 @@
 import os
 import json
 import requests
+import time
 from google import genai
 from google.genai import types
 from openai import OpenAI
@@ -159,3 +160,81 @@ def get_audio_transcription(audio_path: str):
     except Exception as e2:
         print(f"CRITICAL: Audio transcription fallback failed. Gemini error: {e2}")
         return []
+
+def generate_video(image_path: str, prompt: str, output_path: str, provider: str = "google"):
+    """
+    Generates a video from an image using Google Veo or OpenAI Sora.
+    Simplified version based on reference patterns.
+    """
+    if provider == "google":
+        try:
+            print(f"--- Iniciando Google Veo (Simplificado) ---")
+            
+            with open(image_path, "rb") as f:
+                image_bytes = f.read()
+
+            # Using the simpler pattern from the reference repo:
+            # model 'veo-2.0-generate-001' or 'veo-3.0-generate-preview'
+            operation = gemini_client.models.generate_videos(
+                model='veo-3.1-generate-preview',
+                prompt=prompt,
+                image=types.Image(image_bytes=image_bytes, mime_type="image/png"),
+                config=types.GenerateVideosConfig(
+                    aspect_ratio="9:16",
+                    number_of_videos=1
+                )
+            )
+
+            print(f"Operación iniciada: {operation.name}. Esperando renderizado...")
+            
+            while not operation.done:
+                time.sleep(10)
+                operation = gemini_client.operations.get(operation)
+
+            response = operation.response
+            if response and response.generated_videos:
+                video_file = response.generated_videos[0].video
+                if video_file:
+                    gemini_client.files.download(file=video_file)
+                    video_file.save(output_path)
+                    print(f"Video guardado exitosamente en: {output_path}")
+                    return True
+            
+            print("Google Veo: No se pudo recuperar el video de la respuesta.")
+            return False
+
+        except Exception as e:
+            print(f"Google Veo Error: {e}")
+            return False
+
+    elif provider == "openai":
+        try:
+            print(f"--- Iniciando OpenAI Sora 2 ---")
+            with open(image_path, "rb") as image_file:
+                job = openai_client.videos.create(
+                    model="sora-2",
+                    prompt=prompt,
+                    input_reference=image_file,
+                    size="720x1280"
+                )
+            
+            while job.status not in ['completed', 'failed']:
+                time.sleep(15)
+                job = openai_client.videos.retrieve(job.id)
+                print(f"Sora Polling... Status: {job.status}")
+
+            if job.status == 'completed':
+                video_url = job.video.url if hasattr(job, 'video') else job.data[0].url
+                video_content = requests.get(video_url).content
+                with open(output_path, 'wb') as f:
+                    f.write(video_content)
+                return True
+            
+            return False
+        except Exception as e:
+            print(f"OpenAI Sora Error: {e}")
+            return False
+    
+    return False
+
+    return False

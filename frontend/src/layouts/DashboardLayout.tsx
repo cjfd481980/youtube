@@ -1,10 +1,7 @@
 import React from 'react'
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
-    LayoutDashboard,
     Search,
-    Video,
-    Settings,
     LogOut,
     Zap,
     Folder,
@@ -14,6 +11,7 @@ import { supabase } from '../lib/supabase'
 
 const DashboardLayout: React.FC = () => {
     const navigate = useNavigate()
+    const location = useLocation()
 
     const handleLogout = async () => {
         await supabase.auth.signOut()
@@ -70,15 +68,17 @@ const DashboardLayout: React.FC = () => {
             </aside>
 
             {/* Main Content */}
-            <main className="flex-1 overflow-y-auto">
-                <header className="h-16 border-b border-gray-800 flex items-center justify-between px-8 bg-background/50 backdrop-blur-md sticky top-0 z-10">
-                    <h2 className="text-lg font-semibold">Dashboard</h2>
-                    <div className="flex items-center gap-4">
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-primary to-accent" />
-                    </div>
-                </header>
+            <main className={`flex-1 flex flex-col min-w-0 ${location.pathname.includes('/automation/timeline') ? 'h-screen overflow-hidden' : 'overflow-y-auto'}`}>
+                {!location.pathname.includes('/automation/timeline') && (
+                    <header className="h-16 border-b border-gray-800 flex items-center justify-between px-8 bg-background/50 backdrop-blur-md sticky top-0 z-10 shrink-0">
+                        <h2 className="text-lg font-semibold">Dashboard</h2>
+                        <div className="flex items-center gap-4">
+                            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-primary to-accent" />
+                        </div>
+                    </header>
+                )}
 
-                <div className="max-w-7xl mx-auto">
+                <div className={`flex-1 min-h-0 ${location.pathname.includes('/automation/timeline') ? "w-full" : "max-w-7xl mx-auto w-full"}`}>
                     <Outlet />
                 </div>
             </main>

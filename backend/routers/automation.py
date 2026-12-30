@@ -5,11 +5,14 @@ from pydantic import BaseModel
 from utils.ai_service import generate_full_script
 from utils.audio_service import generate_voiceover
 from utils.video_service import generate_scene_image, assemble_video
+from services.video_service import animate_scene
+from utils.supabase_client import supabase # Import supabase client
 import os
 import uuid
 
 class RenderRequest(BaseModel):
     style: dict = {}
+    tracks: list = [] # New multi-track structure from frontend
 
 router = APIRouter(prefix="/automation", tags=["automation"])
 
@@ -25,6 +28,7 @@ class SaveRequest(BaseModel):
     script: list
     topic: str
     keywords: list = []
+    tracks: list = [] # New: persist timeline state
 
 class SceneAssetRequest(BaseModel):
     project_id: str
@@ -33,6 +37,10 @@ class SceneAssetRequest(BaseModel):
     visual_prompt: str = None
     asset_type: str # 'image' or 'audio'
     iteration: int = 0
+
+class VideoGenerateRequest(BaseModel):
+    project_id: str
+    scene_index: int
 
 @router.post("/generate-script")
 async def generate_script(req: ScriptRequest):
@@ -100,6 +108,18 @@ async def generate_content(req: ScriptRequest):
             new_audio_path = os.path.join(output_dir, new_audio_filename)
             if generate_voiceover(scene['text'], new_audio_path):
                 scene['audio_path'] = new_audio_filename
+                # Extract and save audio duration
+                from services.video_service import get_audio_duration
+                audio_duration = get_audio_duration(new_audio_path)
+                if audio_duration > 0:
+                    scene['audio_duration'] = audio_duration
+        elif current_audio and os.path.exists(audio_path):
+            # Audio exists but duration might not be saved yet
+            if 'audio_duration' not in scene:
+                from services.video_service import get_audio_duration
+                audio_duration = get_audio_duration(audio_path)
+                if audio_duration > 0:
+                    scene['audio_duration'] = audio_duration
         
         # Image: Generate if missing or file not found
         current_img = scene.get('image_path', '')
@@ -160,11 +180,23 @@ async def save_project(req: SaveRequest):
         "name": req.topic,
         "script": req.script,
         "keywords": req.keywords,
+        "tracks": req.tracks, # Persist tracks
         "updated_at": str(uuid.uuid1())
     })
     
     with open(meta_path, "w") as f:
         json.dump(meta, f)
+    
+    # Sync with Supabase
+    try:
+        supabase.table("videos_generated").update({
+            "title": req.topic,
+            "metadata": meta,
+            "updated_at": "now()"
+        }).eq("id", req.project_id).execute()
+    except Exception as e:
+        print(f"Supabase sync warning: {e}")
+        # Not a fatal error for local workflow, but useful to log
         
     return {"status": "success", "message": "Progreso guardado correctamente."}
 
@@ -207,7 +239,7 @@ async def render_project(project_id: str, req: RenderRequest):
     with open(meta_path, "w") as f:
         json.dump(meta, f)
         
-    success, result = assemble_video(project_id, meta["script"], output_video_path, style=req.style)
+    success, result = assemble_video(project_id, meta["script"], output_video_path, style=req.style, tracks=req.tracks)
     
     if success:
         meta["status"] = "ready"
@@ -299,6 +331,106 @@ async def list_projects():
                 with open(meta_path, "r") as f:
                     projects.append(json.load(f))
     return projects
+
+@router.post("/generate-video-preview")
+async def generate_video_preview(req: VideoGenerateRequest):
+    """
+    Generates a 4-second video preview for a specific scene.
+    """
+    output_dir = os.path.join("temp", req.project_id)
+    if not os.path.exists(output_dir):
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+
+    meta_path = os.path.join(output_dir, "meta.json")
+    if not os.path.exists(meta_path):
+        raise HTTPException(status_code=404, detail="Metadata no encontrada.")
+
+    with open(meta_path, "r") as f:
+        meta = json.load(f)
+
+    if req.scene_index >= len(meta.get('script', [])):
+        raise HTTPException(status_code=400, detail="Escena no válida.")
+
+    scene = meta['script'][req.scene_index]
+    image_filename = scene.get('image_path')
+    if not image_filename:
+        raise HTTPException(status_code=400, detail="La escena no tiene una imagen base.")
+
+    image_path = os.path.join(output_dir, image_filename)
+    video_filename = f"scene_{req.scene_index}_v{scene.get('image_iteration', 0)}.mp4"
+    video_path = os.path.join(output_dir, video_filename)
+
+    # Use motion prompt if available, fallback to text or generic prompt
+    motion_prompt = scene.get('motion_prompt', f"Cinematic movement, {scene.get('text', '')}")
+
+    if animate_scene(image_path, motion_prompt, video_path):
+        # Extract video duration using ffprobe
+        from services.video_service import get_video_duration
+        video_duration = get_video_duration(video_path)
+        
+        scene['video_path'] = video_filename
+        if video_duration > 0:
+            scene['video_duration'] = video_duration  # Save duration in seconds
+            
+        with open(meta_path, "w") as f:
+            json.dump(meta, f)
+        
+        return {
+            "status": "success", 
+            "video_path": video_filename,
+            "duration": video_duration  # Return duration to frontend
+        }
+    
+    raise HTTPException(status_code=500, detail="Fallo en la generación de video.")
+
+@router.post("/{project_id}/update-durations")
+async def update_project_durations(project_id: str):
+    """
+    Migrates/updates duration metadata for existing projects.
+    Scans all audio and video files in the project and extracts their durations.
+    """
+    output_dir = os.path.join("temp", project_id)
+    meta_path = os.path.join(output_dir, "meta.json")
+    
+    if not os.path.exists(meta_path):
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    
+    with open(meta_path, "r") as f:
+        meta = json.load(f)
+    
+    from services.video_service import get_video_duration, get_audio_duration
+    
+    updated_count = 0
+    for i, scene in enumerate(meta.get('script', [])):
+        # Extract audio duration if audio exists but duration not saved
+        if scene.get('audio_path') and 'audio_duration' not in scene:
+            audio_path = os.path.join(output_dir, scene['audio_path'])
+            if os.path.exists(audio_path):
+                duration = get_audio_duration(audio_path)
+                if duration > 0:
+                    scene['audio_duration'] = duration
+                    updated_count += 1
+                    print(f"✅ Scene {i}: audio_duration = {duration}s")
+        
+        # Extract video duration if video exists but duration not saved
+        if scene.get('video_path') and 'video_duration' not in scene:
+            video_path = os.path.join(output_dir, scene['video_path'])
+            if os.path.exists(video_path):
+                duration = get_video_duration(video_path)
+                if duration > 0:
+                    scene['video_duration'] = duration
+                    updated_count += 1
+                    print(f"✅ Scene {i}: video_duration = {duration}s")
+    
+    # Save updated metadata
+    with open(meta_path, "w") as f:
+        json.dump(meta, f, indent=2)
+    
+    return {
+        "status": "success",
+        "updated_scenes": updated_count,
+        "message": f"Actualizado {updated_count} escenas con información de duración."
+    }
 
 @router.get("/{project_id}")
 async def get_project(project_id: str):

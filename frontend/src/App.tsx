@@ -53,7 +53,7 @@ function App() {
           <Route path="/niches" element={<Investigation />} />
           <Route path="/niches/results" element={<Results />} />
           <Route path="/automation" element={<ScriptEditor />} />
-          <Route path="/automation/timeline" element={<TimelineEditor />} />
+          <Route path="/automation/timeline/:project_id" element={<TimelineEditor />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/automation/analysis" element={<VideoAnalysis videoId="" onClose={() => { }} />} />
           <Route path="/settings" element={<div>Settings (Coming Soon)</div>} />

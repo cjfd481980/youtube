@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Video, Trash2, ExternalLink, Play, Clock, Sparkles } from 'lucide-react';
+import { Video, Trash2, ExternalLink, Play, Clock, Sparkles, Layers } from 'lucide-react';
 
 interface Project {
     id: string;
@@ -104,10 +104,16 @@ const Projects = () => {
 
                                 <div className="pt-4 flex items-center gap-2">
                                     <button
-                                        onClick={() => setPlayingProject(p)}
+                                        onClick={() => navigate(`/automation/timeline/${p.id}`)}
                                         className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2"
                                     >
-                                        <Play size={14} fill="white" /> Reproducir
+                                        <Layers size={14} /> Editor
+                                    </button>
+                                    <button
+                                        onClick={() => setPlayingProject(p)}
+                                        className="flex-1 bg-white/5 hover:bg-white/10 text-white py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 border border-white/5"
+                                    >
+                                        <Play size={14} fill="white" /> Ver
                                     </button>
                                     <button
                                         onClick={(e) => handleDelete(p.id, e)}
